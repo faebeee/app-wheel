@@ -1,0 +1,113 @@
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+}
+
+.screen,
+.wheel-root,
+.scrim {
+  position: fixed;
+  inset: 0;
+}
+.scrim {
+  background: var(--scrim);
+}
+
+.wheel {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.disk,
+.slice {
+  position: absolute;
+  translate: -50% -50%;
+}
+.disk {
+  border-radius: 50%;
+  background: var(--disk-bg);
+  box-shadow:
+    0 0 0 1px var(--disk-ring) inset,
+    var(--disk-shadow);
+}
+.slice {
+  overflow: visible;
+}
+.slice path {
+  fill: var(--slice-fill);
+  stroke: var(--slice-stroke);
+  stroke-width: 1;
+}
+
+.spoke {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.item {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 24px;
+  color: var(--icon-fg);
+  transition:
+    background-color 120ms ease-out,
+    box-shadow 120ms ease-out;
+}
+.item.active {
+  background: var(--item-active-bg);
+  box-shadow:
+    0 0 0 2px var(--item-active-ring),
+    var(--glow);
+}
+/* The built-in settings entry sits on a subtle disc so it reads as part of the wheel. */
+.item.is-settings:not(.active) {
+  background: color-mix(in srgb, var(--icon-fg) 8%, transparent);
+}
+
+.hub {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  padding: 18px;
+  box-sizing: border-box;
+  background: var(--hub-bg);
+  box-shadow: 0 0 0 1px var(--hub-ring);
+  text-align: center;
+}
+.hub-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.name {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.hint {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item {
+    transition: none;
+  }
+}
