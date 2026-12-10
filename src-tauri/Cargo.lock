@@ -86,6 +86,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-log",
  "tauri-plugin-opener",
+ "webkit2gtk",
 ]
 
 [[package]]

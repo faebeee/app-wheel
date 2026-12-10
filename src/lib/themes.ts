@@ -30,6 +30,29 @@ export interface Theme {
 
 export const THEMES: Theme[] = [
   {
+    id: "orbital",
+    name: "Orbital",
+    description: "Holographic HUD with a cyan glow",
+    vars: {
+      "--scrim": "rgb(4 6 10 / 0.88)",
+      "--disk-bg": "radial-gradient(circle, rgb(92 242 255 / 0.08), transparent 65%), rgb(6 10 16 / 0.9)",
+      "--disk-ring": "rgb(92 242 255 / 0.22)",
+      "--disk-shadow": "0 0 60px rgb(92 242 255 / 0.12)",
+      "--slice-fill": "rgb(92 242 255 / 0.09)",
+      "--slice-stroke": "rgb(92 242 255 / 0.45)",
+      "--item-active-bg": "rgb(92 242 255 / 0.14)",
+      "--item-active-ring": "#5cf2ff",
+      "--hub-bg": "rgb(6 10 16 / 0.86)",
+      "--hub-ring": "rgb(92 242 255 / 0.25)",
+      "--text": "#e8f7ff",
+      "--text-muted": "#8aa4b4",
+      "--icon-fg": "#b9d3e0",
+      "--letter-bg": "#12303a",
+      "--accent": "#5cf2ff",
+      "--glow": "0 0 32px rgb(92 242 255 / 0.4)",
+    },
+  },
+  {
     id: "midnight",
     name: "Midnight",
     description: "Deep navy with a calm blue highlight",
@@ -175,8 +198,25 @@ export function themeById(id: string | undefined): Theme {
   return THEMES.find((t) => t.id === id) ?? DEFAULT_THEME;
 }
 
-/** Apply a theme's variables to an element (the document root by default). */
-export function applyTheme(theme: Theme, el: HTMLElement = document.documentElement) {
+/** How much the theme dims the screen behind the shell, 0–1 (the alpha of its scrim). */
+export function scrimOpacity(theme: Theme): number {
+  const m = theme.vars["--scrim"].match(/\/\s*([\d.]+)\s*\)\s*$/);
+  return m ? Number(m[1]) : 1;
+}
+
+/** The theme's scrim colour with its alpha replaced by `opacity` (0–1). */
+export function scrimWithOpacity(theme: Theme, opacity: number): string {
+  const a = Math.min(1, Math.max(0, opacity));
+  const m = theme.vars["--scrim"].match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/);
+  return m ? `rgb(${m[1]} ${m[2]} ${m[3]} / ${a})` : theme.vars["--scrim"];
+}
+
+/**
+ * Apply a theme's variables to an element (the document root by default).
+ * `backgroundOpacity` (0–100) overrides how much the theme dims the screen.
+ */
+export function applyTheme(theme: Theme, el: HTMLElement = document.documentElement, backgroundOpacity?: number | null) {
   for (const [key, value] of Object.entries(theme.vars)) el.style.setProperty(key, value);
+  if (backgroundOpacity != null) el.style.setProperty("--scrim", scrimWithOpacity(theme, backgroundOpacity / 100));
   el.dataset.theme = theme.id;
 }

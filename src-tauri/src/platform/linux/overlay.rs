@@ -1,15 +1,24 @@
 //! Full-screen overlay as a wlr-layer-shell surface (Sway, Hyprland).
 
 use super::compositor;
-use crate::platform::Point;
+use crate::platform::Placement;
 use gtk::prelude::*;
 use gtk_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, WebviewWindow};
+use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt, WebViewExt};
 
 static LAYER_SHELL: AtomicBool = AtomicBool::new(false);
 
 pub fn setup(win: &WebviewWindow) -> tauri::Result<()> {
+    // WebKitGTK only composites on the GPU "on demand" by default; the shell
+    // animates full screen and draws its backdrop with WebGL, so always use it.
+    let _ = win.with_webview(|webview| {
+        if let Some(settings) = WebViewExt::settings(&webview.inner()) {
+            settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Always);
+            settings.set_enable_webgl(true);
+        }
+    });
     if !gtk_layer_shell::is_supported() {
         log::warn!("compositor has no layer-shell; falling back to a fullscreen window");
         return Ok(());
@@ -31,7 +40,7 @@ pub fn setup(win: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn show(_app: &AppHandle, win: &WebviewWindow) -> Option<Point> {
+pub fn show(_app: &AppHandle, win: &WebviewWindow) -> Placement {
     // Without a monitor set, the compositor puts the surface on the focused output.
     let center = compositor::cursor_on_focused_monitor();
     if !LAYER_SHELL.load(Ordering::Acquire) {
@@ -39,7 +48,8 @@ pub fn show(_app: &AppHandle, win: &WebviewWindow) -> Option<Point> {
     }
     let _ = win.show();
     let _ = win.set_focus();
-    center
+    // The layer surface takes the output's size once mapped; the UI follows its resize event.
+    Placement { center, size: None }
 }
 
 pub fn hide(win: &WebviewWindow, _restore_focus: bool) {

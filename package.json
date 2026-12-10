@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "check": "tsc",
     "tauri": "tauri",
-    "test": "vitest run"
+    "test": "vitest run",
+    "app:install": "bash scripts/install.sh",
+    "app:uninstall": "bash scripts/install.sh --uninstall"
   },
   "license": "MIT",
   "dependencies": {

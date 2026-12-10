@@ -11,41 +11,135 @@ body,
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
 }
 
+:root {
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, monospace;
+  --font-display: "SF Pro Display", -apple-system, "Space Grotesk", "Inter", system-ui, sans-serif;
+  --line: color-mix(in srgb, var(--accent) 22%, transparent);
+  --line-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --panel-bg: color-mix(in srgb, var(--hub-bg) 80%, transparent);
+  --running: #ffb547;
+}
+
 .screen,
-.wheel-root,
+.shell,
 .scrim {
   position: fixed;
   inset: 0;
 }
+.shell {
+  color: var(--text);
+  cursor: crosshair;
+  overflow: hidden;
+  will-change: transform, opacity;
+}
 .scrim {
   background: var(--scrim);
 }
+
+/* ---- GPU backdrop (WebGL): fades with the shell, drawn only while open ---- */
+
+.gpu-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease-in;
+}
+.gpu-backdrop.shown {
+  opacity: 1;
+  transition: opacity 140ms ease-out;
+}
+
+/* ---- Fallback ambient layers (no WebGL): transforms only, so they stay on the compositor ---- */
+
+.grid {
+  position: absolute;
+  inset: -48px 0 0;
+  background-image:
+    linear-gradient(var(--line-soft) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line-soft) 1px, transparent 1px);
+  background-size: 48px 48px;
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0, transparent 70%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 0, transparent 70%);
+  opacity: 0.6;
+  animation: drift 8s linear infinite;
+}
+.scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 160px;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 6%, transparent), transparent);
+  animation: scan 6s linear infinite;
+}
+.corner {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 0 solid var(--accent);
+  opacity: 0.6;
+}
+.corner.tl { left: 20px; top: 20px; border-left-width: 1px; border-top-width: 1px; }
+.corner.tr { right: 20px; top: 20px; border-right-width: 1px; border-top-width: 1px; }
+.corner.bl { left: 20px; bottom: 20px; border-left-width: 1px; border-bottom-width: 1px; }
+.corner.br { right: 20px; bottom: 20px; border-right-width: 1px; border-bottom-width: 1px; }
+
+/* ---- Wheel ---- */
 
 .wheel {
   position: absolute;
   width: 0;
   height: 0;
 }
-
-.disk,
-.slice {
+.ring,
+.aim-beam,
+.aim,
+.hub {
   position: absolute;
   translate: -50% -50%;
 }
-.disk {
-  border-radius: 50%;
-  background: var(--disk-bg);
-  box-shadow:
-    0 0 0 1px var(--disk-ring) inset,
-    var(--disk-shadow);
-}
-.slice {
+.ring svg,
+.aim-beam svg {
+  display: block;
+  width: 100%;
+  height: 100%;
   overflow: visible;
 }
-.slice path {
+.ring-line {
+  fill: none;
+  stroke: var(--line);
+}
+.ring-a { animation: spin 40s linear infinite; }
+.ring-b { animation: spin 24s linear infinite reverse; }
+.ring-b .ring-line { stroke: color-mix(in srgb, var(--accent) 28%, transparent); }
+.ring-c { animation: spin 6s linear infinite; }
+.ring-c .ring-line { stroke: var(--line-soft); }
+.ring-comet {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.8;
+}
+.ring-dot { fill: var(--accent); }
+
+.aim-beam { pointer-events: none; }
+.beam { fill: url(#beam-fade); }
+.beam-stop-near { stop-color: var(--accent); stop-opacity: 0.13; }
+.beam-stop-far { stop-color: var(--accent); stop-opacity: 0; }
+.slice {
   fill: var(--slice-fill);
   stroke: var(--slice-stroke);
   stroke-width: 1;
+}
+.tether {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  animation: dash 0.6s linear infinite;
 }
 
 .spoke {
@@ -54,60 +148,402 @@ body,
   top: 0;
 }
 .item {
+  position: relative;
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
-  border-radius: 24px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--panel-bg);
   color: var(--icon-fg);
   transition:
-    background-color 120ms ease-out,
-    box-shadow 120ms ease-out;
+    background-color 160ms ease-out,
+    border-color 160ms ease-out,
+    box-shadow 160ms ease-out,
+    opacity 200ms ease-out;
 }
 .item.active {
+  border-color: var(--item-active-ring);
   background: var(--item-active-bg);
   box-shadow:
-    0 0 0 2px var(--item-active-ring),
+    0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent),
     var(--glow);
 }
-/* The built-in settings entry sits on a subtle disc so it reads as part of the wheel. */
-.item.is-settings:not(.active) {
-  background: color-mix(in srgb, var(--icon-fg) 8%, transparent);
+/* Settings is an app like the others, always at 6 o'clock, wearing App Wheel's own mark. */
+.item.is-settings .logo circle,
+.item.is-settings .logo path { stroke: var(--icon-fg); }
+.item.is-settings .logo .core { fill: var(--icon-fg); }
+.item.is-settings.active .logo circle,
+.item.is-settings.active .logo path { stroke: var(--accent); }
+.item.is-settings.active .logo .core { fill: var(--accent); }
+.running-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--running);
+  box-shadow: 0 0 10px var(--running);
+}
+/* Labels sit outside the ring, beside their item, so stacked items never cover them. */
+.label {
+  position: absolute;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  transition: color 160ms ease-out, opacity 200ms ease-out;
+}
+.label.side-right { left: calc(100% + 12px); top: 50%; translate: 0 -50%; }
+.label.side-left { right: calc(100% + 12px); top: 50%; translate: 0 -50%; text-align: right; }
+.label.side-bottom { top: calc(100% + 14px); left: 50%; translate: -50% 0; }
+.label.active { color: var(--accent); }
+
+/* Open apps (right half) wear the running colour, so the two halves read apart. */
+.item.is-open:not(.active) {
+  border-color: color-mix(in srgb, var(--running) 35%, transparent);
+}
+.half-caption,
+.empty-half {
+  position: absolute;
+  white-space: nowrap;
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: 0.2em;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.half-caption.right { color: color-mix(in srgb, var(--running) 80%, var(--text-muted)); }
+.empty-half {
+  top: 0;
+  translate: 0 -50%;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.ripple {
+  position: absolute;
+  width: 90px;
+  height: 90px;
+  margin: -45px 0 0 -45px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  pointer-events: none;
+  animation: ripple 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+.ripple.late {
+  border-width: 1px;
+  animation-delay: 0.05s;
+  animation-fill-mode: backwards;
+}
+
+.aim {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.aim span {
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 14px var(--accent);
 }
 
 .hub {
-  position: absolute;
-  translate: -50% -50%;
   display: grid;
   place-items: center;
-  border-radius: 50%;
-  padding: 18px;
   box-sizing: border-box;
+  padding: 22px;
+  border-radius: 50%;
   background: var(--hub-bg);
-  box-shadow: 0 0 0 1px var(--hub-ring);
+  box-shadow:
+    0 0 0 1px var(--hub-ring),
+    inset 0 0 40px color-mix(in srgb, var(--accent) 8%, transparent);
   text-align: center;
+}
+.hub-ring {
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  border: 1px dashed color-mix(in srgb, var(--accent) 20%, transparent);
+  animation: spin 24s linear infinite;
 }
 .hub-text {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
 }
+.kind {
+  font: 500 10px/1.2 var(--font-mono);
+  letter-spacing: 0.16em;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.kind.is-running { color: var(--running); }
 .name {
+  font: 700 24px/1.1 var(--font-display);
   color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 .hint {
+  font: 400 11px/1.35 var(--font-mono);
   color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.3;
+}
+
+/* ---- HUD ---- */
+
+.hud-top,
+.hud-bottom {
+  position: absolute;
+  left: 56px;
+  right: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.hud-top { top: 40px; }
+.hud-bottom {
+  bottom: 40px;
+  font: 400 12px/1 var(--font-mono);
+  color: var(--text-muted);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.logo circle,
+.logo path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.logo .core { fill: var(--accent); stroke: none; }
+.wordmark {
+  font: 700 15px/1 var(--font-display);
+  letter-spacing: 0.18em;
+}
+.sub {
+  font: 400 12px/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 12px;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 999px;
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+.pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.clock {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  font-family: var(--font-mono);
+}
+.count {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+.time {
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.panel.left { left: 56px; }
+.panel.right { right: 56px; }
+.panel-title {
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: 0.16em;
+  color: var(--text-muted);
+}
+.display-map { position: relative; }
+.display {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  background: var(--panel-bg);
+  color: var(--text-muted);
+  font: 600 13px/1 var(--font-mono);
+}
+.display.current {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-bg));
+  color: var(--text);
+  box-shadow: 0 0 20px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+  font: 400 12px/1.2 var(--font-mono);
+}
+.facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.facts dt { color: var(--text-muted); }
+.facts dd { margin: 0; }
+.note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.win {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 1px solid var(--line-soft);
+  background: var(--panel-bg);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  animation: fadein 0.18s ease-out backwards;
+  transition: border-color 160ms, translate 160ms;
+}
+button.win { cursor: pointer; }
+button.win:hover,
+button.win.active {
+  border-color: color-mix(in srgb, var(--running) 60%, transparent);
+  translate: -4px 0;
+}
+.win-glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--running) 50%, transparent);
+  color: var(--running);
+  font: 600 12px/1 var(--font-mono);
+}
+.win-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.win-app { font-size: 13px; font-weight: 500; }
+.win-title {
+  font: 400 11px/1.2 var(--font-mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta { letter-spacing: 0.1em; }
+.hints {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.hints .lead { color: var(--text); }
+kbd {
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 5px;
+  color: var(--text);
+  font: inherit;
+}
+.close {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  background: transparent;
+  color: var(--text);
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: border-color 160ms, background-color 160ms;
+}
+.close:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (max-height: 760px) {
+  .panel { display: none; }
+}
+
+@keyframes spin { to { rotate: 360deg; } }
+@keyframes drift { to { transform: translateY(48px); } }
+@keyframes scan { from { transform: translateY(-160px); } to { transform: translateY(100vh); } }
+@keyframes pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@keyframes dash { to { stroke-dashoffset: -24; } }
+@keyframes fadein { from { opacity: 0; } }
+@keyframes ripple {
+  from { transform: scale(0.3); opacity: 0.9; }
+  to { transform: scale(3.2); opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .item {
-    transition: none;
-  }
+  .grid,
+  .scan,
+  .ring,
+  .hub-ring,
+  .pulse,
+  .tether { animation: none; }
+  .scan { display: none; }
+  .item,
+  .label { transition: none; }
 }

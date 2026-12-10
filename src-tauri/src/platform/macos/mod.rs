@@ -2,6 +2,7 @@ pub mod catalog;
 pub mod keys;
 pub mod launcher;
 pub mod overlay;
+pub mod shell;
 
 use super::{Permission, PlatformInfo};
 
@@ -12,7 +13,7 @@ pub fn permission() -> Permission {
         message: if granted {
             "Input Monitoring is allowed.".into()
         } else {
-            "App Wheel needs Input Monitoring to notice when you hold ⌥⌘. Allow it in System Settings › Privacy & Security › Input Monitoring, then restart App Wheel.".into()
+            "App Wheel needs Input Monitoring to notice your hotkey. Allow it in System Settings › Privacy & Security › Input Monitoring, then restart App Wheel.".into()
         },
         can_request: !granted,
     }

@@ -62,6 +62,11 @@ fn walk(root: &Path, dir: &Path, f: &mut dyn FnMut(String, &Path)) {
     }
 }
 
+/// Every installed desktop entry (one scan of the data dirs).
+pub fn all() -> Vec<DesktopEntry> {
+    entries()
+}
+
 pub fn find(desktop_id: &str) -> Option<DesktopEntry> {
     entries().into_iter().find(|e| e.id == desktop_id)
 }

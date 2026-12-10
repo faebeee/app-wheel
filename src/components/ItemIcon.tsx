@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
-import { iconFor, type WheelItem } from "../lib/api";
+import { cachedIcon, iconFor, type WheelItem } from "../lib/api";
 import "./ItemIcon.css";
 
 type IconItem = Pick<WheelItem, "kind" | "name" | "app">;
 
 export function ItemIcon({ item, size = 40 }: { item: IconItem; size?: number }) {
-  const [src, setSrc] = useState<string | null>(null);
+  // Start from the cache: an icon that has loaded once shows on the first frame.
+  const [src, setSrc] = useState<string | null>(() => (item.kind === "app" ? (cachedIcon(item.app) ?? null) : null));
   const appKey = item.kind === "app" ? JSON.stringify(item.app ?? null) : "";
 
   useEffect(() => {
     let current = true;
-    setSrc(null);
-    if (item.kind === "app") iconFor(item.app).then((url) => current && setSrc(url));
+    const known = item.kind === "app" ? cachedIcon(item.app) : null;
+    setSrc(known ?? null);
+    if (item.kind === "app" && known === undefined) iconFor(item.app).then((url) => current && setSrc(url));
     return () => {
       current = false;
     };

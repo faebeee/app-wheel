@@ -5,6 +5,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AddAppDialog } from "../components/AddAppDialog";
 import { AddUrlDialog } from "../components/AddUrlDialog";
 import { GearIcon, ItemIcon } from "../components/ItemIcon";
+import {
+  DEFAULT_HOTKEY,
+  KEY_NAMES,
+  MODIFIERS,
+  formatHotkey,
+  hotkeyParts,
+  hotkeyProblem,
+  keyFromCode,
+  keyLabel,
+  modifierLabel,
+  type Activation,
+  type Hotkey,
+} from "../lib/hotkey";
+import { scrimOpacity, themeById } from "../lib/themes";
 import { ThemePicker } from "./ThemePicker";
 import {
   MAX_ITEMS,
@@ -151,8 +165,17 @@ export function Settings() {
           <h1>App Wheel</h1>
           {info && config && (
             <p className="lede">
-              Hold <kbd>{info.combo}</kbd> for {(config.hold_ms / 1000).toFixed(1)} s to open the wheel. Point at an item,
-              then release the keys or click.
+              {(config.activation ?? "hold") === "hold" ? (
+                <>
+                  Hold <kbd>{formatHotkey(config.hotkey, info.os)}</kbd> for {(config.hold_ms / 1000).toFixed(1)} s to
+                  open the shell. Point at an item, then let go of the keys or click.
+                </>
+              ) : (
+                <>
+                  Press <kbd>{formatHotkey(config.hotkey, info.os)}</kbd> to open the shell. Point at an item and click
+                  it; Esc or the hotkey again closes the shell.
+                </>
+              )}
             </p>
           )}
         </div>
@@ -272,6 +295,7 @@ export function Settings() {
             <h2 id="look-title">Appearance</h2>
             <p className="help">Pick how the wheel looks. The change shows the next time you open it.</p>
             <ThemePicker value={config.theme} onChange={(theme) => update((c) => ({ ...c, theme }))} />
+            <BackgroundOpacity config={config} onChange={(value) => update((c) => ({ ...c, background_opacity: value }), 300)} />
           </div>
         </section>
       )}
@@ -280,10 +304,23 @@ export function Settings() {
         <section className="card" aria-labelledby="behavior-title">
           <div className="card-inner">
             <h2 id="behavior-title">Behavior</h2>
-            <label className="setting">
+            <HotkeySetting
+              value={config.hotkey ?? DEFAULT_HOTKEY}
+              os={info?.os ?? "macos"}
+              onChange={(hotkey) => update((c) => ({ ...c, hotkey }))}
+            />
+            <ActivationSetting
+              value={config.activation ?? "hold"}
+              onChange={(activation) => update((c) => ({ ...c, activation }))}
+            />
+            <label className={`setting${(config.activation ?? "hold") === "toggle" ? " disabled" : ""}`}>
               <span className="label">
                 Hold time
-                <span className="help">How long to hold the keys before the wheel opens.</span>
+                <span className="help">
+                  {(config.activation ?? "hold") === "toggle"
+                    ? "Only used when the hotkey is held."
+                    : "How long to hold the keys before the shell opens."}
+                </span>
               </span>
               <span className="slider">
                 <input
@@ -292,12 +329,32 @@ export function Settings() {
                   max={3000}
                   step={50}
                   value={config.hold_ms}
+                  disabled={(config.activation ?? "hold") === "toggle"}
                   aria-valuetext={`${(config.hold_ms / 1000).toFixed(2)} seconds`}
                   onChange={(e) => update((c) => ({ ...c, hold_ms: Number(e.target.value) }), 400)}
                 />
                 <output>{(config.hold_ms / 1000).toFixed(2)} s</output>
               </span>
             </label>
+            <div className="setting">
+              <span className="label" id="open-apps-label">
+                Show open apps
+                <span className="help" id="open-apps-help">
+                  Put your other open apps on the right half of the wheel, so you can switch to them. Off: only the apps
+                  above, around the whole wheel.
+                </span>
+              </span>
+              <button
+                className="switch"
+                role="switch"
+                aria-checked={config.show_open_apps}
+                aria-labelledby="open-apps-label"
+                aria-describedby="open-apps-help"
+                onClick={() => update((c) => ({ ...c, show_open_apps: !c.show_open_apps }))}
+              >
+                <motion.span layout transition={{ type: "spring", stiffness: 700, damping: 35 }} />
+              </button>
+            </div>
             <div className="setting">
               <span className="label" id="autostart-label">
                 Launch at login
@@ -435,5 +492,197 @@ function ItemRow({ item, index, count, usable, otherOs, onRename, onMove, onRemo
         </button>
       </div>
     </Reorder.Item>
+  );
+}
+
+/** How much the shell dims the screen behind it. Until it is moved, the theme decides. */
+function BackgroundOpacity({ config, onChange }: { config: Config; onChange: (value: number | null) => void }) {
+  const themeDefault = Math.round(scrimOpacity(themeById(config.theme)) * 100);
+  const custom = config.background_opacity ?? null;
+  const value = custom ?? themeDefault;
+  return (
+    <div className="setting opacity-setting">
+      <label className="label" htmlFor="background-opacity">
+        Background opacity
+        <span className="help">
+          {custom === null
+            ? `How much the screen behind the shell is dimmed. Using the theme's ${themeDefault} %.`
+            : "How much the screen behind the shell is dimmed. 0 % leaves it fully visible."}
+        </span>
+      </label>
+      <span className="slider">
+        <input
+          id="background-opacity"
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={value}
+          aria-valuetext={`${value} percent`}
+          onChange={(e) => onChange(Number(e.target.value))}
+        />
+        <output htmlFor="background-opacity">{value} %</output>
+        {custom !== null && (
+          <button className="secondary small" onClick={() => onChange(null)}>
+            Theme default
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+type Mods = Required<Pick<Hotkey, "ctrl" | "alt" | "shift" | "meta">>;
+const modsOf = (e: KeyboardEvent): Mods => ({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+const anyMod = (m: Mods) => m.ctrl || m.alt || m.shift || m.meta;
+
+/**
+ * The hotkey: press "Record" and then the keys, or set the modifiers and the
+ * key by hand (some desktops grab Super combos before the window sees them).
+ */
+function HotkeySetting({ value, os, onChange }: { value: Hotkey; os: string; onChange: (h: Hotkey) => void }) {
+  const [recording, setRecording] = useState(false);
+  const [live, setLive] = useState<Mods | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const peak = useRef<Mods>({ ctrl: false, alt: false, shift: false, meta: false });
+
+  const commit = useCallback(
+    (h: Hotkey) => {
+      const why = hotkeyProblem(h);
+      setProblem(why);
+      if (!why) onChange(h);
+    },
+    [onChange],
+  );
+
+  useEffect(() => {
+    if (!recording) return;
+    // Pressing keys here must not open the shell (or reach the old hotkey).
+    api.setRecording(true);
+    peak.current = { ctrl: false, alt: false, shift: false, meta: false };
+    const stop = () => {
+      setRecording(false);
+      setLive(null);
+    };
+    const onDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      const mods = modsOf(e);
+      const key = keyFromCode(e.code);
+      if (key === "Escape" && !anyMod(mods)) return stop();
+      if (key === null) {
+        peak.current = {
+          ctrl: peak.current.ctrl || mods.ctrl,
+          alt: peak.current.alt || mods.alt,
+          shift: peak.current.shift || mods.shift,
+          meta: peak.current.meta || mods.meta,
+        };
+        setLive(mods);
+        return;
+      }
+      if (key === undefined) {
+        setProblem("That key can't be used.");
+        return;
+      }
+      commit({ ...mods, key });
+      stop();
+    };
+    const onUp = (e: KeyboardEvent) => {
+      e.preventDefault();
+      const mods = modsOf(e);
+      setLive(mods);
+      // All modifiers let go without a key: a modifier-only hotkey.
+      if (!anyMod(mods) && anyMod(peak.current)) {
+        commit({ ...peak.current, key: null });
+        stop();
+      }
+    };
+    window.addEventListener("keydown", onDown, true);
+    window.addEventListener("keyup", onUp, true);
+    return () => {
+      window.removeEventListener("keydown", onDown, true);
+      window.removeEventListener("keyup", onUp, true);
+      api.setRecording(false);
+    };
+  }, [recording, commit]);
+
+  const shown = recording ? hotkeyParts({ ...(live ?? {}), key: null }, os) : hotkeyParts(value, os);
+
+  return (
+    <div className="setting hotkey-setting">
+      <span className="label" id="hotkey-label">
+        Hotkey
+        <span className="help" id="hotkey-help">
+          {recording
+            ? "Press the new combination now. Modifiers alone (like ⌥⌘) work too. Esc cancels."
+            : "The keys that open the shell. A combination with a key, like Alt + Space, works best for toggling."}
+        </span>
+        {problem && (
+          <span className="field-error" role="alert">
+            {problem}
+          </span>
+        )}
+      </span>
+      <span className="hotkey-edit">
+        <span className={`hotkey-keys${recording ? " recording" : ""}`} aria-live="polite" aria-labelledby="hotkey-label">
+          {shown.length ? shown.map((p) => <kbd key={p}>{p}</kbd>) : <span className="help">Waiting for keys…</span>}
+        </span>
+        <span className="hotkey-manual" role="group" aria-label="Hotkey modifiers and key">
+          {MODIFIERS.map((m) => (
+            <button
+              key={m}
+              type="button"
+              className={`chip${value[m] ? " on" : ""}`}
+              aria-pressed={!!value[m]}
+              disabled={recording}
+              onClick={() => commit({ ...value, [m]: !value[m] })}
+            >
+              {modifierLabel(m, os)}
+            </button>
+          ))}
+          <select
+            aria-label="Key"
+            value={value.key ?? ""}
+            disabled={recording}
+            onChange={(e) => commit({ ...value, key: e.target.value || null })}
+          >
+            <option value="">No key (modifiers only)</option>
+            {KEY_NAMES.map((k) => (
+              <option key={k} value={k}>
+                {keyLabel(k)}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="secondary small" onClick={() => (setProblem(null), setRecording((r) => !r))}>
+            {recording ? "Cancel" : "Record…"}
+          </button>
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** Hold the hotkey while choosing, or press it once to toggle the shell. */
+function ActivationSetting({ value, onChange }: { value: Activation; onChange: (a: Activation) => void }) {
+  const options: { id: Activation; name: string; help: string }[] = [
+    { id: "hold", name: "Hold", help: "Hold the hotkey to show the shell; let go over an item to open it." },
+    { id: "toggle", name: "Press to toggle", help: "Press once to open; click an item to open it. Esc or the hotkey again closes." },
+  ];
+  return (
+    <div className="setting">
+      <span className="label" id="activation-label">
+        Opening
+        <span className="help">{options.find((o) => o.id === value)?.help}</span>
+      </span>
+      <span className="segmented" role="radiogroup" aria-labelledby="activation-label">
+        {options.map((o) => (
+          <label key={o.id} className={value === o.id ? "on" : ""}>
+            <input type="radio" name="activation" value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} className="sr-only" />
+            {o.name}
+          </label>
+        ))}
+      </span>
+    </div>
   );
 }

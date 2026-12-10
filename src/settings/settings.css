@@ -577,3 +577,95 @@ output {
     transition: none;
   }
 }
+
+/* The opacity slider sits under the theme picker, in the Appearance card. */
+.opacity-setting {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+/* --- hotkey and activation --- */
+
+.hotkey-setting {
+  align-items: flex-start;
+}
+.hotkey-edit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.hotkey-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 28px;
+  align-items: center;
+}
+.hotkey-keys.recording kbd {
+  border-color: var(--accent);
+}
+.hotkey-keys.recording::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: rec-pulse 1s ease-in-out infinite;
+}
+@keyframes rec-pulse {
+  50% { opacity: 0.3; }
+}
+.hotkey-manual {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  align-items: center;
+}
+.chip {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chip.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.segmented label {
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.segmented label + label {
+  border-left: 1px solid var(--border);
+}
+.segmented label.on {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  font-weight: 500;
+}
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.setting.disabled .label,
+.setting.disabled .slider {
+  opacity: 0.5;
+}

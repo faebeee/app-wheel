@@ -7,7 +7,7 @@ export interface WheelLayout {
   itemSize: number;
   /** No item is selected closer to the centre than this. */
   deadZone: number;
-  /** No item is selected farther from the centre than this. */
+  /** No item is selected farther from the centre than this (Infinity: the whole screen). */
   outer: number;
   /** Clockwise turn (radians) of the whole wheel; 0 puts item 0 at the top. */
   offset: number;
@@ -15,9 +15,16 @@ export interface WheelLayout {
 
 export function layoutFor(count: number, offset = 0): WheelLayout {
   const itemSize = 76;
-  // Enough circumference for every item plus a gap, within sensible bounds.
-  const radius = Math.min(260, Math.max(130, (count * itemSize * 1.35) / (2 * Math.PI)));
-  return { radius, itemSize, deadZone: 44, outer: radius + itemSize * 1.5, offset };
+  // Room for every item plus a label-sized gap, within sensible bounds.
+  const radius = Math.min(300, Math.max(200, (count * itemSize * 1.9) / (2 * Math.PI)));
+  // Selection is full-bleed: only the hub in the middle selects nothing.
+  return { radius, itemSize, deadZone: 90, outer: Infinity, offset };
+}
+
+/** Shrink the wheel so it and its labels fit a small screen. */
+export function fitRadius(layout: WheelLayout, width: number, height: number): number {
+  const room = Math.min(width, height) / 2 - layout.itemSize - 40;
+  return Math.max(layout.deadZone + layout.itemSize / 2 + 16, Math.min(layout.radius, room));
 }
 
 /** Angle of item `i` of `n`: item 0 is at the top (turned by `offset`), then clockwise. */
@@ -62,6 +69,32 @@ export function hitTest(dx: number, dy: number, n: number, layout: WheelLayout):
   return Math.round(a / step) % n;
 }
 
+/** Pointer direction in degrees, clockwise from straight up, in [0, 360). */
+export function aimAngle(dx: number, dy: number): number {
+  return ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+}
+
+/**
+ * Like {@link hitTest}, but only items in `allowed` can be picked (the ones
+ * left by a search): the pointer selects the allowed item closest in direction.
+ */
+export function aimAt(dx: number, dy: number, n: number, layout: WheelLayout, allowed?: ReadonlySet<number>): number | null {
+  const hit = hitTest(dx, dy, n, layout);
+  if (hit === null || !allowed || allowed.has(hit)) return hit;
+  if (allowed.size === 0) return null;
+  const a = Math.atan2(dy, dx);
+  let best: number | null = null;
+  let bestDelta = Infinity;
+  for (const i of allowed) {
+    const d = Math.abs(((((a - itemAngle(i, n, layout.offset)) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+    if (d < bestDelta) {
+      bestDelta = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
 /** Move the centre so the whole wheel stays on screen. */
 export function clampCenter(c: Point, width: number, height: number, layout: WheelLayout): Point {
   const r = layout.radius + layout.itemSize / 2 + 16;
@@ -93,4 +126,132 @@ export function slicePath(i: number, n: number, inner: number, outer: number): s
 export function nearestRotation(previous: number, target: number): number {
   const delta = ((((target - previous) % 360) + 540) % 360) - 180;
   return previous + delta;
+}
+
+// ---------------------------------------------------------------------------
+// Split wheel: open apps down the right half, configured apps down the left,
+// settings at the bottom. Angles are radians clockwise from straight up.
+// ---------------------------------------------------------------------------
+
+export type Side = "right" | "left" | "bottom";
+
+export interface Slot {
+  angle: number;
+  side: Side;
+  /** Angular width of the slot, for the highlight wedge. */
+  width: number;
+}
+
+/**
+ * Slots for `right` items (top to bottom down the right half), `left` items
+ * (top to bottom down the left half) and, if `settings`, one at the bottom.
+ * Each half spaces its items evenly; with settings, half a slot is kept free
+ * next to it so the gaps around settings match the others.
+ */
+export function splitSlots(right: number, left: number, settings: boolean): { right: Slot[]; left: Slot[]; settings: Slot | null } {
+  const pad = settings ? 0.5 : 0;
+  const step = (k: number) => Math.PI / (k + pad);
+  const r = step(right);
+  const l = step(left);
+  return {
+    right: Array.from({ length: right }, (_, i) => ({ angle: r * (i + 0.5), side: "right" as const, width: r })),
+    left: Array.from({ length: left }, (_, j) => ({ angle: 2 * Math.PI - l * (j + 0.5), side: "left" as const, width: l })),
+    settings: settings
+      ? { angle: Math.PI, side: "bottom", width: Math.min(right ? r : Math.PI / 2, left ? l : Math.PI / 2) }
+      : null,
+  };
+}
+
+/** Position of a slot at `radius`, relative to the centre (y grows downwards). */
+export function slotPosition(angle: number, radius: number): Point {
+  return { x: Math.sin(angle) * radius, y: -Math.cos(angle) * radius };
+}
+
+/** Smallest difference between two angles, in [0, π]. */
+export function angleDistance(a: number, b: number): number {
+  const d = Math.abs(a - b) % (2 * Math.PI);
+  return d > Math.PI ? 2 * Math.PI - d : d;
+}
+
+/**
+ * The slot the pointer points at: the one closest in direction, anywhere on
+ * screen, except inside the hub (`deadZone`) and in an empty stretch of the
+ * ring (more than a slot's width from any item, e.g. the right half when no
+ * other apps are open). With `allowed` (the items left by a search) only those
+ * can be picked, and the closest one always is.
+ */
+export function pickSlot(
+  dx: number,
+  dy: number,
+  slots: readonly Pick<Slot, "angle" | "width">[],
+  deadZone: number,
+  allowed?: ReadonlySet<number>,
+): number | null {
+  if (Math.hypot(dx, dy) < deadZone) return null;
+  const a = (Math.atan2(dx, -dy) + 2 * Math.PI) % (2 * Math.PI);
+  let best = -1;
+  let bestDelta = Infinity;
+  slots.forEach((slot, i) => {
+    if (allowed && !allowed.has(i)) return;
+    const d = angleDistance(a, slot.angle);
+    if (d < bestDelta) {
+      bestDelta = d;
+      best = i;
+    }
+  });
+  if (best < 0) return null;
+  if (!allowed && bestDelta > slots[best].width) return null;
+  return best;
+}
+
+/** SVG path of a wedge pointing straight up, `width` radians wide. Rotate it into place. */
+export function wedgePath(width: number, inner: number, outer: number): string {
+  const p = (r: number, a: number) => `${(Math.sin(a) * r).toFixed(2)} ${(-Math.cos(a) * r).toFixed(2)}`;
+  const h = Math.min(width, 2 * Math.PI - 0.001) / 2;
+  const large = 2 * h > Math.PI ? 1 : 0;
+  return `M ${p(inner, -h)} L ${p(outer, -h)} A ${outer} ${outer} 0 ${large} 1 ${p(outer, h)} L ${p(inner, h)} A ${inner} ${inner} 0 ${large} 0 ${p(inner, -h)} Z`;
+}
+
+export interface SplitLayout {
+  radius: number;
+  itemSize: number;
+  deadZone: number;
+}
+
+/**
+ * Wheel size for the busier half (`perSide` items): big enough that 76 px
+ * items keep a gap, but small enough to clear the header above and the hint
+ * bar below. Crowded wheels get smaller items instead.
+ */
+export function splitLayout(perSide: number, settings: boolean, width: number, height: number): SplitLayout {
+  const deadZone = 90;
+  const gap = 18;
+  const slot = Math.PI / (Math.max(1, perSide) + (settings ? 0.5 : 0));
+  const want = (76 + gap) / slot;
+  // Top items must stay below the header (~100 px from the top); keep 40 px for the item itself.
+  const room = Math.min((height / 2 - 100 - 38) / Math.cos(slot / 2), height / 2 - 140, width / 2 - 220);
+  const radius = Math.max(deadZone + 70, Math.min(Math.max(220, want), room));
+  const itemSize = Math.max(40, Math.min(76, Math.floor(radius * slot - gap)));
+  return { radius, itemSize, deadZone };
+}
+
+/**
+ * Slots for a wheel of configured items only: `count` items clockwise from the
+ * top around the whole ring, with settings (if any) at the bottom. Returns
+ * the item slots in order, and the settings slot.
+ */
+export function fullSlots(count: number, settings: boolean): { items: Slot[]; settings: Slot | null } {
+  const total = count + (settings ? 1 : 0);
+  if (total === 0) return { items: [], settings: null };
+  const step = (2 * Math.PI) / total;
+  // Settings takes the middle slot, turned to the bottom (as arrangeWheel does).
+  const k = settings ? Math.floor(total / 2) : 0;
+  const turn = settings ? Math.PI - k * step : 0;
+  const at = (slot: number): Slot => {
+    const angle = (((turn + slot * step) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    const side: Side = Math.abs(angle - Math.PI) < 1e-6 ? "bottom" : angle < Math.PI ? "right" : "left";
+    return { angle, side, width: step };
+  };
+  const items = Array.from({ length: count }, (_, i) => at(settings && i >= k ? i + 1 : i));
+  return { items, settings: settings ? { ...at(k), side: "bottom" } : null };
 }

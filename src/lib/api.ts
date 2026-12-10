@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Activation, Hotkey } from "./hotkey";
 
 export interface MacApp {
   bundle_id?: string;
@@ -24,6 +25,16 @@ export interface Config {
   items: WheelItem[];
   hold_ms: number;
   theme: string;
+  /** The keys that open the shell; missing: ⌥⌘ / Alt+Super. */
+  hotkey?: Hotkey;
+  /** Hold the hotkey (release opens the hovered item) or press it to toggle; missing: hold. */
+  activation?: Activation;
+  /** How much the shell dims the screen, 0–100 %; null or missing: the theme's own level. */
+  background_opacity?: number | null;
+  /** Show other open apps on the wheel's right half; off shows only the configured apps. */
+  show_open_apps: boolean;
+  /** Config format version; kept as-is by the UI. */
+  version?: number;
 }
 
 export interface CatalogApp {
@@ -49,6 +60,47 @@ export interface Point {
   y: number;
 }
 
+/** A monitor, in physical pixels of the desktop's global space. */
+export interface DisplayInfo {
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale: number;
+  /** The display the shell is open on. */
+  current: boolean;
+}
+
+export interface ShellWindow {
+  /** App name as the system reports it. */
+  app: string;
+  /** Window title; empty when the system doesn't share it. */
+  title: string;
+  /** The wheel item this window belongs to, if any. */
+  item_id: string | null;
+}
+
+/** An open app that isn't one of the configured items; shown on the wheel's right half. */
+export interface OpenApp {
+  /** Starts with "open:"; launching it brings the app to the front. */
+  id: string;
+  name: string;
+  app: AppRef | null;
+}
+
+/** What the shell shows in and around the wheel. Sent while the combo is held, or fetched on open. */
+export interface ShellContext {
+  displays: DisplayInfo[];
+  /** "display": windows on the current display; "all": open apps anywhere (macOS). */
+  windows_scope: "display" | "all";
+  windows: ShellWindow[];
+  /** Ids of wheel items that are running. */
+  running: string[];
+  /** Open apps not on the wheel, in launch order. */
+  open_apps: OpenApp[];
+}
+
 export const MAX_ITEMS = 12;
 
 export const api = {
@@ -65,6 +117,9 @@ export const api = {
   permission: () => invoke<Permission>("permission"),
   requestPermission: () => invoke<void>("request_permission"),
   platformInfo: () => invoke<PlatformInfo>("platform_info"),
+  shellContext: () => invoke<ShellContext | null>("shell_context"),
+  /** While on, key presses don't reach the hotkey (Settings is recording a new one). */
+  setRecording: (on: boolean) => invoke<void>("set_recording", { on }),
 };
 
 /** Whether an item works on the OS we're running on. */
@@ -75,6 +130,13 @@ export function availableOn(item: WheelItem, os: PlatformInfo["os"]): boolean {
 }
 
 const iconCache = new Map<string, Promise<string | null>>();
+/** Icons that have finished loading, readable synchronously so a remounted icon never flashes its fallback. */
+const resolvedIcons = new Map<string, string | null>();
+
+/** The icon if it has already loaded; undefined while unknown. */
+export function cachedIcon(appRef: AppRef | undefined): string | null | undefined {
+  return appRef ? resolvedIcons.get(JSON.stringify(appRef)) : null;
+}
 
 /** Icon data URL for an app (cached); null for URLs or when none is found. */
 export function iconFor(appRef: AppRef | undefined): Promise<string | null> {
@@ -82,7 +144,13 @@ export function iconFor(appRef: AppRef | undefined): Promise<string | null> {
   const key = JSON.stringify(appRef);
   let hit = iconCache.get(key);
   if (!hit) {
-    hit = api.appIcon(appRef).catch(() => null);
+    hit = api.appIcon(appRef).then(
+      (url) => {
+        resolvedIcons.set(key, url ?? null);
+        return url ?? null;
+      },
+      () => null,
+    );
     iconCache.set(key, hit);
   }
   return hit;

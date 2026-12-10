@@ -3,6 +3,7 @@ pub mod compositor;
 pub mod keys;
 pub mod launcher;
 pub mod overlay;
+pub mod shell;
 
 use super::{Permission, PlatformInfo};
 
@@ -15,7 +16,7 @@ pub fn permission() -> Permission {
         },
         keys::Access::Denied => Permission {
             granted: false,
-            message: "App Wheel reads the keyboard from /dev/input to notice when you hold Alt+Super. \
+            message: "App Wheel reads the keyboard from /dev/input to notice your hotkey. \
                       Add yourself to the input group with `sudo usermod -aG input $USER`, then log out and back in."
                 .into(),
             can_request: false,
@@ -38,7 +39,6 @@ pub fn info() -> PlatformInfo {
         }
         compositor::Compositor::Sway => {
             notes.push("To start App Wheel at login, add `exec app-wheel` to your Sway config.".into());
-            notes.push("Sway doesn't report the mouse position, so the wheel opens in the middle of the screen and moves to the pointer when you first move the mouse.".into());
         }
         compositor::Compositor::Other => notes.push(
             "App Wheel is built for Sway and Hyprland; on other desktops switching to running apps may not work.".into(),

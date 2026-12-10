@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { arrangeWheel, clampCenter, hitTest, itemPosition, layoutFor, nearestRotation } from "./geometry";
+import {
+  aimAngle,
+  aimAt,
+  angleDistance,
+  arrangeWheel,
+  clampCenter,
+  fitRadius,
+  hitTest,
+  itemPosition,
+  layoutFor,
+  nearestRotation,
+  fullSlots,
+  pickSlot,
+  slotPosition,
+  splitLayout,
+  splitSlots,
+} from "./geometry";
 import type { WheelItem } from "./api";
 import { THEMES, themeById } from "./themes";
 import { normalizeUrl } from "./api";
@@ -21,7 +37,8 @@ describe("hitTest", () => {
 
   it("selects nothing in the dead zone or far away", () => {
     expect(hitTest(10, 10, 4, layout)).toBeNull();
-    expect(hitTest(0, -(layout.outer + 1), 4, layout)).toBeNull();
+    // Full-bleed: far out still points at an item.
+    expect(hitTest(0, -5000, 4, layout)).toBe(0);
   });
 
   it("handles one item and no items", () => {
@@ -37,6 +54,39 @@ describe("hitTest", () => {
         expect(hitTest(p.x, p.y, n, l)).toBe(i);
       }
     }
+  });
+});
+
+describe("aimAt", () => {
+  const layout = layoutFor(4);
+
+  it("matches hitTest when every item is allowed", () => {
+    expect(aimAt(100, 0, 4, layout)).toBe(1);
+    expect(aimAt(100, 0, 4, layout, new Set([0, 1, 2, 3]))).toBe(1);
+  });
+
+  it("picks the closest allowed item by direction", () => {
+    // Pointing right (item 1), but only 0 and 2 are left: right-and-up picks 0.
+    expect(aimAt(100, -20, 4, layout, new Set([0, 2]))).toBe(0);
+    expect(aimAt(100, 20, 4, layout, new Set([0, 2]))).toBe(2);
+  });
+
+  it("selects nothing in the hub or when nothing is allowed", () => {
+    expect(aimAt(5, 5, 4, layout, new Set([0]))).toBeNull();
+    expect(aimAt(0, -300, 4, layout, new Set())).toBeNull();
+  });
+
+  it("measures the aim angle clockwise from the top", () => {
+    expect(aimAngle(0, -1)).toBeCloseTo(0);
+    expect(aimAngle(1, 0)).toBeCloseTo(90);
+    expect(aimAngle(0, 1)).toBeCloseTo(180);
+    expect(aimAngle(-1, 0)).toBeCloseTo(270);
+  });
+
+  it("shrinks the wheel on small screens only", () => {
+    const l = layoutFor(12);
+    expect(fitRadius(l, 2560, 1440)).toBe(l.radius);
+    expect(fitRadius(l, 1024, 600)).toBeLessThan(l.radius);
   });
 });
 
@@ -79,7 +129,7 @@ describe("nearestRotation", () => {
 
 describe("themes", () => {
   it("falls back to the default theme", () => {
-    expect(themeById("nope").id).toBe("midnight");
+    expect(themeById("nope").id).toBe("orbital");
     expect(themeById("neon").name).toBe("Neon");
   });
   it("all define the same variables", () => {
@@ -130,5 +180,82 @@ describe("arrangeWheel", () => {
         expect(hitTest(p.x, p.y, n, l)).toBe(i);
       }
     }
+  });
+});
+
+describe("split wheel", () => {
+  it("puts open apps on the right, configured apps on the left and settings at the bottom", () => {
+    const { right, left, settings } = splitSlots(3, 4, true);
+    for (const s of right) expect(slotPosition(s.angle, 100).x).toBeGreaterThan(0);
+    for (const s of left) expect(slotPosition(s.angle, 100).x).toBeLessThan(0);
+    const bottom = slotPosition(settings!.angle, 100);
+    expect(bottom.x).toBeCloseTo(0);
+    expect(bottom.y).toBeCloseTo(100);
+  });
+
+  it("orders both halves from the top down", () => {
+    const { right, left } = splitSlots(3, 3, true);
+    const ys = (slots: { angle: number }[]) => slots.map((s) => slotPosition(s.angle, 100).y);
+    for (const list of [ys(right), ys(left)]) for (let i = 1; i < list.length; i++) expect(list[i]).toBeGreaterThan(list[i - 1]);
+  });
+
+  it("keeps a single open app at 3 o'clock without settings", () => {
+    const { right } = splitSlots(1, 0, false);
+    expect(right[0].angle).toBeCloseTo(Math.PI / 2);
+  });
+
+  it("spaces settings like its neighbours", () => {
+    const { right, settings } = splitSlots(4, 4, true);
+    const gapToSettings = angleDistance(right[3].angle, settings!.angle);
+    const gapBetween = angleDistance(right[2].angle, right[3].angle);
+    expect(gapToSettings).toBeCloseTo(gapBetween);
+  });
+
+  it("picks the slot closest in direction, anywhere outside the hub", () => {
+    const { right, left, settings } = splitSlots(2, 2, true);
+    const slots = [...right, settings!, ...left];
+    expect(pickSlot(0, 2000, slots, 90)).toBe(2); // far below: settings
+    expect(pickSlot(400, -300, slots, 90)).toBe(0); // up-right: first open app
+    expect(pickSlot(-400, -300, slots, 90)).toBe(3); // up-left: first configured app
+    expect(pickSlot(10, 10, slots, 90)).toBeNull();
+    expect(pickSlot(400, -300, slots, 90, new Set([1]))).toBe(1);
+  });
+
+  it("selects nothing in an empty right half, unless searching", () => {
+    const { left, settings } = splitSlots(0, 3, true);
+    const slots = [settings!, ...left];
+    expect(pickSlot(300, -40, slots, 90)).toBeNull(); // pointing right, nothing open
+    expect(pickSlot(300, -40, slots, 90, new Set([0, 1, 2, 3]))).not.toBeNull();
+  });
+
+  it("shrinks items rather than running off a small screen", () => {
+    const big = splitLayout(6, true, 1728, 1117);
+    expect(big.itemSize).toBe(76);
+    const crowded = splitLayout(12, true, 1440, 900);
+    expect(crowded.itemSize).toBeLessThan(76);
+    expect(crowded.radius + crowded.itemSize / 2).toBeLessThan(900 / 2 - 100);
+  });
+});
+
+describe("configured-only wheel", () => {
+  it("goes around the whole ring with settings at the bottom", () => {
+    const { items, settings } = fullSlots(5, true);
+    expect(settings!.angle).toBeCloseTo(Math.PI);
+    const all = [...items.map((s) => s.angle), settings!.angle].sort((a, b) => a - b);
+    for (let i = 1; i < all.length; i++) expect(all[i] - all[i - 1]).toBeCloseTo((2 * Math.PI) / 6);
+    // Items keep their order clockwise, skipping the settings slot.
+    for (let i = 1; i < items.length; i++) {
+      const prev = (items[i - 1].angle - items[0].angle + 2 * Math.PI) % (2 * Math.PI);
+      const cur = (items[i].angle - items[0].angle + 2 * Math.PI) % (2 * Math.PI);
+      expect(cur).toBeGreaterThan(prev);
+    }
+  });
+
+  it("starts at the top without settings", () => {
+    const { items, settings } = fullSlots(4, false);
+    expect(settings).toBeNull();
+    expect(items[0].angle).toBeCloseTo(0);
+    expect(items[1].side).toBe("right");
+    expect(items[3].side).toBe("left");
   });
 });
