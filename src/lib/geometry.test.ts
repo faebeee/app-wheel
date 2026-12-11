@@ -3,6 +3,8 @@ import {
   aimAngle,
   aimAt,
   angleDistance,
+  arcLayout,
+  arcSlots,
   arrangeWheel,
   clampCenter,
   fitRadius,
@@ -12,6 +14,7 @@ import {
   nearestRotation,
   fullSlots,
   pickSlot,
+  radialLabelStyle,
   slotPosition,
   splitLayout,
   splitSlots,
@@ -257,5 +260,46 @@ describe("configured-only wheel", () => {
     expect(items[0].angle).toBeCloseTo(0);
     expect(items[1].side).toBe("right");
     expect(items[3].side).toBe("left");
+  });
+});
+
+describe("bottom arc", () => {
+  it("rises from the bottom edge: apps on the left, settings on top, open apps on the right", () => {
+    const { left, right, settings } = arcSlots(3, 2, true);
+    expect(settings!.angle).toBeCloseTo(0);
+    // Everything is above the centre, which sits on the bottom edge of the screen.
+    for (const slot of [...left, settings!, ...right]) expect(slotPosition(slot.angle, 100).y).toBeLessThan(1e-9);
+    for (const slot of left) expect(slotPosition(slot.angle, 100).x).toBeLessThan(0);
+    for (const slot of right) expect(slotPosition(slot.angle, 100).x).toBeGreaterThan(0);
+    // Each quarter runs from the top down to the screen edge.
+    expect(slotPosition(left[0].angle, 100).y).toBeLessThan(slotPosition(left[2].angle, 100).y);
+    expect(slotPosition(right[0].angle, 100).y).toBeLessThan(slotPosition(right[1].angle, 100).y);
+    // The gap next to settings matches the gaps within each quarter.
+    expect(angleDistance(left[0].angle, settings!.angle)).toBeCloseTo(angleDistance(left[0].angle, left[1].angle));
+    expect(angleDistance(right[0].angle, settings!.angle)).toBeCloseTo(angleDistance(right[0].angle, right[1].angle));
+  });
+
+  it("selects by direction from the bottom edge; an empty quarter selects nothing", () => {
+    const { left, right, settings } = arcSlots(3, 0, true);
+    const slots = [...left, settings!, ...right];
+    expect(pickSlot(0, -300, slots, 150)).toBe(3); // straight up: settings
+    expect(pickSlot(-400, -40, slots, 150)).toBe(2); // far left: the last app
+    expect(pickSlot(400, -100, slots, 150)).toBeNull(); // right, nothing open
+    expect(pickSlot(10, -20, slots, 150)).toBeNull(); // the hub
+  });
+
+  it("leaves the top of the screen to the desktop and stays inside it", () => {
+    const l = arcLayout(6, true, 1440, 900);
+    expect(l.lift).toBe(-450); // centre on the bottom edge
+    expect(l.radius).toBeLessThanOrEqual(900 * 0.62);
+    expect(900 - l.radius - l.itemSize / 2).toBeGreaterThan(24 + 38);
+    expect(l.radius + l.itemSize / 2).toBeLessThan(1440 / 2);
+    const crowded = arcLayout(12, true, 1440, 900);
+    expect(crowded.itemSize).toBeLessThan(68);
+  });
+
+  it("points labels away from the centre", () => {
+    expect(radialLabelStyle(Math.PI, 10)).toEqual({ left: "calc(50% + 0.0% + 0.0px)", top: "calc(50% + 50.0% + 10.0px)", translate: "-50.0% 0.0%" });
+    expect(radialLabelStyle((3 * Math.PI) / 2, 10).translate).toBe("-100.0% -50.0%");
   });
 });

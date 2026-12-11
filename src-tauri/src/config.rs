@@ -27,6 +27,9 @@ pub struct Config {
     /// configured apps, around the whole wheel.
     #[serde(default = "default_true")]
     pub show_open_apps: bool,
+    /// Full-screen wheel, or a half circle rising from the bottom of the screen.
+    #[serde(default)]
+    pub wheel_shape: WheelShape,
     /// Format version, for one-time upgrades of older files (missing = 0).
     #[serde(default)]
     pub version: u32,
@@ -86,6 +89,17 @@ pub enum Activation {
     /// Press the hotkey to open the shell; click an item, or press the hotkey
     /// again or Esc to close it.
     Toggle,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum WheelShape {
+    /// Items all around the ring: configured apps left, open apps right.
+    #[default]
+    Wheel,
+    /// A half circle rising from the bottom edge, settings at its top; the
+    /// desktop above stays in view.
+    Arc,
 }
 
 /// Names of the keys a hotkey can use. Key watchers report keys by these
@@ -218,6 +232,7 @@ impl Default for Config {
             hotkey: Hotkey::default(),
             activation: Activation::Hold,
             show_open_apps: true,
+            wheel_shape: WheelShape::Wheel,
             version: CONFIG_VERSION,
         }
     }
@@ -340,6 +355,9 @@ mod tests {
         assert!(cfg.show_open_apps, "open apps are shown unless turned off");
         assert_eq!(cfg.hotkey, Hotkey::default());
         assert_eq!(cfg.activation, Activation::Hold);
+        assert_eq!(cfg.wheel_shape, WheelShape::Wheel);
+        let arc: Config = serde_json::from_str(r#"{"items": [], "wheel_shape": "arc"}"#).unwrap();
+        assert_eq!(arc.wheel_shape, WheelShape::Arc);
     }
 
     #[test]
@@ -367,6 +385,7 @@ mod tests {
             hotkey: Hotkey { ctrl: false, alt: false, shift: false, meta: false, key: Some("Escape".into()) },
             activation: Activation::Toggle,
             show_open_apps: true,
+            wheel_shape: WheelShape::Arc,
             version: 0,
         }
             .sanitized();

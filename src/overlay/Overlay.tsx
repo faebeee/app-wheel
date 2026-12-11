@@ -4,12 +4,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ItemIcon } from "../components/ItemIcon";
 import { GpuBackdrop, gpuBackdropSupported, type BeamTarget } from "./GpuBackdrop";
-import { api, iconFor, type DisplayInfo, type OpenApp, type Point, type ShellContext, type WheelItem } from "../lib/api";
+import { api, iconFor, type DisplayInfo, type OpenApp, type Point, type ShellContext, type WheelItem, type WheelShape } from "../lib/api";
 
 /** Ids of open apps (not configured items) start with this; see the backend's OPEN_PREFIX. */
 const OPEN_PREFIX = "open:";
 const isOpenApp = (item: WheelItem) => item.id.startsWith(OPEN_PREFIX);
-import { aimAngle, fullSlots, nearestRotation, pickSlot, slotPosition, splitLayout, splitSlots, wedgePath, type Slot } from "../lib/geometry";
+import {
+  aimAngle,
+  arcLayout,
+  arcSlots,
+  fullSlots,
+  nearestRotation,
+  pickSlot,
+  radialLabelStyle,
+  slotPosition,
+  splitLayout,
+  splitSlots,
+  wedgePath,
+  type Slot,
+} from "../lib/geometry";
 import { formatHotkey, type Activation, type Hotkey } from "../lib/hotkey";
 import { applyTheme, themeById } from "../lib/themes";
 
@@ -56,10 +69,34 @@ const panelVariants: Variants = {
  * top-down on screen). Configured apps never move; open ones only fill the right.
  * Without open apps (turned off in settings) the configured apps go around the
  * whole wheel instead.
+ *
+ * As a bottom arc (`shape` "arc") the same halves fill the lower half only:
+ * configured apps from 9 o'clock down to settings at 6, open apps on to 3.
+ * Without open apps the configured apps fill both quarters, left to right.
  */
-function buildWheel(items: WheelItem[], openApps: OpenApp[], showOpenApps: boolean) {
+function buildWheel(items: WheelItem[], openApps: OpenApp[], showOpenApps: boolean, shape: WheelShape) {
   const configured = items.filter((i) => i.kind !== "settings");
   const settings = items.find((i) => i.kind === "settings");
+  if (shape === "arc") {
+    const open: WheelItem[] = showOpenApps
+      ? openApps.slice(0, MAX_OPEN_APPS).map((o) => ({ id: o.id, name: o.name, kind: "app", app: o.app ?? undefined }))
+      : [];
+    const left = showOpenApps ? configured : configured.slice(0, Math.ceil(configured.length / 2));
+    const right = showOpenApps ? open : configured.slice(left.length);
+    const geo = arcSlots(left.length, right.length, !!settings);
+    const entries: { item: WheelItem; slot: Slot }[] = [
+      ...left.map((item, j) => ({ item, slot: geo.left[j] })),
+      ...(settings && geo.settings ? [{ item: settings, slot: geo.settings }] : []),
+      ...right.map((item, i) => ({ item, slot: geo.right[i] })),
+    ];
+    return {
+      wheel: entries.map((e) => e.item),
+      slots: entries.map((e) => e.slot),
+      perSide: Math.max(left.length, right.length),
+      hasSettings: !!settings,
+      split: showOpenApps,
+    };
+  }
   if (!showOpenApps) {
     const geo = fullSlots(configured.length, !!settings);
     const entries = [
@@ -165,14 +202,19 @@ export function Overlay() {
   const time = useClock(open);
 
   const [showOpenApps, setShowOpenApps] = useState(true);
+  const [shape, setShape] = useState<WheelShape>("wheel");
+  const arc = shape === "arc";
   const { wheel, slots, perSide, hasSettings, split } = useMemo(
-    () => buildWheel(items, ctx?.open_apps ?? [], showOpenApps),
-    [items, ctx, showOpenApps],
+    () => buildWheel(items, ctx?.open_apps ?? [], showOpenApps, shape),
+    [items, ctx, showOpenApps, shape],
   );
   const n = wheel.length;
-  const layout = useMemo(() => splitLayout(perSide, hasSettings, view.w, view.h), [perSide, hasSettings, view]);
+  const layout = useMemo(
+    () => (arc ? arcLayout : splitLayout)(perSide, hasSettings, view.w, view.h),
+    [arc, perSide, hasSettings, view],
+  );
   const radius = layout.radius;
-  const center = useMemo(() => ({ x: view.w / 2, y: view.h / 2 }), [view]);
+  const center = useMemo(() => ({ x: view.w / 2, y: view.h / 2 - layout.lift }), [view, layout.lift]);
   // Event handlers registered once read the latest values from refs.
   const latest = useRef({ wheel, slots, open, hovered, center, radius, itemSize: layout.itemSize });
   latest.current = { wheel, slots, open, hovered, center, radius, itemSize: layout.itemSize };
@@ -201,6 +243,7 @@ export function Overlay() {
     setThemeId(config.theme);
     setHoldMs(config.hold_ms);
     setShowOpenApps(config.show_open_apps ?? true);
+    setShape(config.wheel_shape ?? "wheel");
     setHotkey(config.hotkey);
     setActivation(config.activation ?? "hold");
     setBackgroundOpacity(config.background_opacity ?? null);
@@ -361,6 +404,11 @@ export function Overlay() {
   const labelReach = radius + itemSize / 2 + 12 + LABEL_WIDTH;
   const showPanels = !!ctx && view.w / 2 - labelReach >= PANEL_ROOM;
   const openCount = wheel.filter(isOpenApp).length;
+  /** A caption just outside the arc at `angle`, centred on that point. */
+  const captionAt = (angle: number): React.CSSProperties => {
+    const p = slotPosition(angle, radius + itemSize / 2 + 60);
+    return { left: p.x, top: p.y, translate: "-50% -50%" };
+  };
   const windows = ctx?.windows ?? [];
   const theme = themeById(themeId);
 
@@ -390,6 +438,7 @@ export function Overlay() {
             outer: outerR,
             deadZone: layout.deadZone,
             tether: radius - itemSize / 2 - 8,
+            arc,
           }}
           beam={beamTarget}
           colorsKey={`${themeId}:${backgroundOpacity}`}
@@ -400,7 +449,7 @@ export function Overlay() {
         {open && (
           <motion.div
             key="shell"
-            className="shell"
+            className={`shell${arc ? " arc" : ""}`}
             custom={exit}
             variants={shellVariants}
             initial="hidden"
@@ -414,9 +463,8 @@ export function Overlay() {
                 <div className="scan" aria-hidden="true" />
               </>
             )}
-            {["tl", "tr", "bl", "br"].map((c) => (
-              <span key={c} className={`corner ${c}`} aria-hidden="true" />
-            ))}
+            {!arc &&
+              ["tl", "tr", "bl", "br"].map((c) => <span key={c} className={`corner ${c}`} aria-hidden="true" />)}
 
             <div className="wheel" style={{ left: center.x, top: center.y }}>
               {/* Without WebGL: rings and beam as SVG (the GPU backdrop draws them otherwise). */}
@@ -448,7 +496,7 @@ export function Overlay() {
               )}
 
               {/* The halves: open apps on the right, configured apps on the left. */}
-              {split && (
+              {split && !arc && (
                 <>
                   <span className="half-caption right" style={{ left: radius + itemSize / 2 + 18, top: -radius - 6 }}>
                     OPEN
@@ -458,8 +506,26 @@ export function Overlay() {
                   </span>
                 </>
               )}
+              {/* On the arc the captions sit just outside it, halfway down each quarter. */}
+              {split && arc && (
+                <>
+                  <span className="half-caption" style={captionAt(Math.PI / 4)}>
+                    OPEN
+                  </span>
+                  <span className="half-caption left" style={captionAt((7 * Math.PI) / 4)}>
+                    APPS
+                  </span>
+                </>
+              )}
               {split && ctx && openCount === 0 && (
-                <span className="empty-half" style={{ left: radius - itemSize / 2 }}>
+                <span
+                  className="empty-half"
+                  style={
+                    arc
+                      ? { left: slotPosition(Math.PI / 4, radius).x, top: slotPosition(Math.PI / 4, radius).y, translate: "-50% -50%" }
+                      : { left: radius - itemSize / 2 }
+                  }
+                >
                   No other apps open
                 </span>
               )}
@@ -491,7 +557,11 @@ export function Overlay() {
                       )}
                       {(isOpen || running.has(item.id)) && <span className="running-dot" aria-label="running" />}
                     </motion.div>
-                    <span className={`label side-${slot.side}${active ? " active" : ""}`}>
+                    <span
+                      className={`label ${arc ? "side-radial" : `side-${slot.side}`}${active ? " active" : ""}`}
+                      // On the arc labels point inwards, towards the hub, leaving the screen edges clear.
+                      style={arc ? radialLabelStyle(slot.angle + Math.PI, 12) : undefined}
+                    >
                       {item.kind === "settings" ? "Settings" : item.name}
                     </span>
                   </motion.div>
@@ -528,6 +598,21 @@ export function Overlay() {
               </motion.div>
             </div>
 
+            {arc && (
+              <motion.div className="arc-pill" variants={panelVariants} custom={0.04}>
+                {display && (
+                  <span className="chip">
+                    <span className="pulse" />
+                    {display.name}
+                  </span>
+                )}
+                <span className="lead">{toggleMode ? "Point · click to open" : "Point · release to open"}</span>
+                {toggleMode && <Key k="↵" label="open" />}
+                <Key k="esc" label="close" />
+              </motion.div>
+            )}
+
+            {!arc && (
             <motion.header className="hud-top" variants={panelVariants} custom={0}>
               <div className="brand">
                 <Logo />
@@ -545,9 +630,10 @@ export function Overlay() {
                 <span className="time">{time}</span>
               </div>
             </motion.header>
+            )}
 
 
-            {showPanels && ctx && (
+            {!arc && showPanels && ctx && (
               <>
                 <motion.section className="panel left" aria-label="Displays" variants={panelVariants} custom={0.1}>
                   <span className="panel-title">DISPLAYS</span>
@@ -625,6 +711,7 @@ export function Overlay() {
               </>
             )}
 
+            {!arc && (
             <motion.footer className="hud-bottom" variants={panelVariants} custom={0.08}>
               <span className="meta">
                 {toggleMode ? "PRESS TO TOGGLE" : `HOLD ${holdMs} MS`} · {theme.name.toUpperCase()}
@@ -638,6 +725,7 @@ export function Overlay() {
                 CLOSE SHELL
               </button>
             </motion.footer>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

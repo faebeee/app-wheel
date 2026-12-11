@@ -288,6 +288,38 @@ describe("wheel overlay", () => {
     expect(calls.some((c) => c.cmd === "launch")).toBe(false);
   });
 
+  it("lays the items out along an arc rising from the bottom edge", async () => {
+    config.wheel_shape = "arc";
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(1400);
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(900);
+    render(<Overlay />);
+    await waitFor(() => expect(calls.some((c) => c.cmd === "get_config")).toBe(true));
+    await act(() => emit("wheel:open", { center: { x: 700, y: 450 } }));
+    await waitFor(() => expect(document.querySelectorAll(".spoke")).toHaveLength(3));
+    expect(document.querySelector(".shell.arc")).toBeTruthy();
+    expect(document.querySelectorAll(".label.side-radial")).toHaveLength(3);
+    // Only a hint pill at the top: no header, side panels or footer over the desktop.
+    expect(document.querySelector(".arc-pill")).toBeTruthy();
+    expect(document.querySelector(".hud-top")).toBeNull();
+    expect(document.querySelector(".hud-bottom")).toBeNull();
+    // The hub is on the bottom edge: pointing right with nothing open selects nothing,
+    fireEvent.click(document.querySelector(".screen")!, { clientX: 1360, clientY: 880, button: 0 });
+    expect(calls.some((c) => c.cmd === "launch")).toBe(false);
+    // far left is the last configured app,
+    fireEvent.click(document.querySelector(".screen")!, { clientX: 40, clientY: 880, button: 0 });
+    expect(calls.find((c) => c.cmd === "launch")?.args).toEqual({ id: "b" });
+    // and straight up is settings, at the top of the arc.
+    fireEvent.click(document.querySelector(".screen")!, { clientX: 700, clientY: 100, button: 0 });
+    expect(calls.filter((c) => c.cmd === "launch").map((c) => c.args)).toContainEqual({ id: "__settings__" });
+  });
+
+  it("switches to the bottom arc in settings", async () => {
+    render(<Settings />);
+    const arc = await screen.findByRole("radio", { name: "Bottom arc" });
+    fireEvent.click(arc);
+    await waitFor(() => expect(config.wheel_shape).toBe("arc"), { timeout: 2000 });
+  });
+
   it("shows only the configured apps when open apps are turned off", async () => {
     config.show_open_apps = false;
     vi.spyOn(window, "innerWidth", "get").mockReturnValue(1400);

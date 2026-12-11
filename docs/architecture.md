@@ -19,7 +19,7 @@ The overlay plays a short exit animation (160 ms) and tells the backend when it'
 
 ## The shell
 
-`src/overlay/Overlay.tsx` lays out the wheel (`src/lib/geometry.ts`): configured items down the left half, open apps down the right, settings at the bottom, each half evenly spaced; the radius grows with the busier half and items shrink on small screens. Selection is by angle from the centre (`pickSlot`), with no outer limit.
+`src/overlay/Overlay.tsx` lays out the wheel (`src/lib/geometry.ts`): configured items down the left half, open apps down the right, settings at the bottom, each half evenly spaced; the radius grows with the busier half and items shrink on small screens. Selection is by angle from the centre (`pickSlot`), with no outer limit. With `wheel_shape: "arc"` the centre moves onto the bottom edge of the screen and the items rise as a half circle (`arcSlots`, `arcLayout`): configured apps on the left quarter, open apps on the right, settings at the top. Labels point inwards (`radialLabelStyle`), the header, panels and footer give way to a hint pill, and the backdrop only dims an ellipse around the arc, so the desktop above stays in view.
 
 **GPU backdrop** (`src/overlay/GpuBackdrop.tsx`). The dimmed screen, grid, scanline, the three orbit rings, the comet and the selection beam are drawn by one WebGL fragment shader. The canvas and its shader are created once when App Wheel starts and only draw while the shell is open; the beam follows the selection on a spring, computed per frame, so pointer moves never re-render the page. App icons, labels and the hub stay ordinary DOM on top. Without WebGL, or with software rendering only, the same backdrop is drawn with CSS and SVG. On Linux the overlay's WebKitGTK view is set to always composite on the GPU.
 
@@ -62,6 +62,7 @@ Stored as JSON in `~/Library/Application Support/dev.appwheel.app/config.json` (
   "hotkey": { "alt": true, "meta": true },
   "activation": "hold",
   "show_open_apps": true,
+  "wheel_shape": "wheel",
   "version": 1
 }
 ```

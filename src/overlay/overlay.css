@@ -204,6 +204,8 @@ body,
 .label.side-right { left: calc(100% + 12px); top: 50%; translate: 0 -50%; }
 .label.side-left { right: calc(100% + 12px); top: 50%; translate: 0 -50%; text-align: right; }
 .label.side-bottom { top: calc(100% + 14px); left: 50%; translate: -50% 0; }
+/* On the bottom arc labels point inwards, towards the hub; their position is set inline. */
+.label.side-radial { text-align: center; max-width: 96px; font-size: 10px; letter-spacing: 0.1em; }
 .label.active { color: var(--accent); }
 
 /* Open apps (right half) wear the running colour, so the two halves read apart. */
@@ -547,3 +549,41 @@ input:focus-visible {
   .item,
   .label { transition: none; }
 }
+
+/* ---- Bottom arc: a half circle rising from the bottom edge; the desktop above stays in view ---- */
+
+.shell.arc { cursor: crosshair; }
+/* Without WebGL: dim only around the arc, as the GPU backdrop does. */
+.shell.arc .scrim,
+.shell.arc .grid {
+  -webkit-mask-image: radial-gradient(ellipse 66% 92% at 50% 100%, #000 62%, transparent 100%);
+  mask-image: radial-gradient(ellipse 66% 92% at 50% 100%, #000 62%, transparent 100%);
+}
+.shell.arc .scan { display: none; }
+/* The hub is a half disc on the bottom edge: its text sits in the visible upper half. */
+.shell.arc .hub { place-items: start center; }
+.shell.arc .hub-text {
+  position: absolute;
+  left: 50%;
+  bottom: calc(50% + 30px);
+  translate: -50% 0;
+  width: 70%;
+}
+.arc-pill {
+  position: absolute;
+  left: 50%;
+  top: 24px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  background: var(--panel-bg);
+  white-space: nowrap;
+  font: 400 12px/1 var(--font-mono);
+  color: var(--text-muted);
+}
+.arc-pill .chip { margin: 0; padding: 0; border: 0; }
+.arc-pill .lead { color: var(--text); }

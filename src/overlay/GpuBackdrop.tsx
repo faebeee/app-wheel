@@ -23,6 +23,8 @@ export interface BackdropGeometry {
   deadZone: number;
   /** Where the tether from the hub to the item ends. */
   tether: number;
+  /** The bottom arc: dim only the bottom of the screen, leaving the desktop above in view. */
+  arc?: boolean;
 }
 
 /** What the beam points at; written every render, read every frame. */
@@ -53,6 +55,7 @@ uniform vec4 uScrim;     // straight colour + alpha
 uniform float uAim;
 uniform float uWidth;
 uniform float uBeam;     // 0..1, fades the beam in and out
+uniform float uArc;      // 1: the bottom arc, dimming only around it
 
 const float TAU = 6.2831853;
 const float PI = 3.14159265;
@@ -68,17 +71,22 @@ void main() {
   float ang = mod(atan(d.x, -d.y) + TAU, TAU);
   float t = uTime;
   float glow = 0.0;
+  // On the bottom arc the dimming (and grid and scanline) fade out above it, in
+  // an ellipse around the centre on the bottom edge; the rings need no mask,
+  // their lower half is off screen.
+  float around = 1.0 - smoothstep(0.62, 1.0, length(d / (uSize * vec2(0.66, 0.92))));
+  float dimMask = mix(1.0, around, uArc);
 
   // Grid, drifting down, faded out towards the edges.
   vec2 g = vec2(p.x, p.y - mod(t * 6.0, 48.0));
   vec2 cell = abs(fract(g / 48.0 + 0.5) - 0.5) * 48.0;
   float grid = max(stroke(cell.x, 1.0), stroke(cell.y, 1.0));
   float fade = 1.0 - smoothstep(0.0, 0.7 * length(uSize) * 0.5, r);
-  glow += grid * fade * 0.036;
+  glow += grid * fade * 0.036 * dimMask;
 
   // Scanline sweeping down every 6 s.
   float sy = mod(t / 6.0, 1.0) * (uSize.y + 160.0) - 80.0;
-  glow += 0.05 * (1.0 - smoothstep(0.0, 80.0, abs(p.y - sy)));
+  glow += 0.05 * (1.0 - smoothstep(0.0, 80.0, abs(p.y - sy))) * dimMask;
 
   // Ring A: fine dashes, one turn every 40 s, with a bright marker.
   float ra = uRadius + 80.0;
@@ -118,8 +126,9 @@ void main() {
   glow += sel * uBeam;
 
   // Premultiplied: the dimmed screen, plus accent light on top.
-  float a = clamp(uScrim.a + glow, 0.0, 1.0);
-  gl_FragColor = vec4(uScrim.rgb * uScrim.a + uAccent * glow, a);
+  float dim = uScrim.a * dimMask;
+  float a = clamp(dim + glow, 0.0, 1.0);
+  gl_FragColor = vec4(uScrim.rgb * dim + uAccent * glow, a);
 }
 `;
 
@@ -211,7 +220,7 @@ export function GpuBackdrop({
     const pos = ctx.getAttribLocation(program, "aPos");
     ctx.enableVertexAttribArray(pos);
     ctx.vertexAttribPointer(pos, 2, ctx.FLOAT, false, 0, 0);
-    const names = ["uSize", "uDpr", "uTime", "uCenter", "uRadius", "uOuter", "uDead", "uTether", "uAccent", "uScrim", "uAim", "uWidth", "uBeam"];
+    const names = ["uSize", "uDpr", "uTime", "uCenter", "uRadius", "uOuter", "uDead", "uTether", "uAccent", "uScrim", "uAim", "uWidth", "uBeam", "uArc"];
     gl.current = { ctx, loc: Object.fromEntries(names.map((n) => [n, ctx.getUniformLocation(program, n)])) };
     const lost = (e: Event) => {
       e.preventDefault();
@@ -285,6 +294,7 @@ export function GpuBackdrop({
       ctx.uniform1f(loc.uAim, angle);
       ctx.uniform1f(loc.uWidth, target?.width ?? 0.5);
       ctx.uniform1f(loc.uBeam, shown);
+      ctx.uniform1f(loc.uArc, G.arc ? 1 : 0);
       ctx.drawArrays(ctx.TRIANGLES, 0, 3);
       raf = requestAnimationFrame(frame);
     };

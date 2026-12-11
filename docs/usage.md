@@ -32,6 +32,8 @@ Selection is by direction, not by position: the item in the direction of the poi
 
 Turn **Show open apps** off to see only your configured apps, spread around the whole wheel.
 
+Set **Shape** to **Bottom arc** for a lighter shell: a half circle rising from the bottom edge of the screen, with the hub on that edge, while the desktop above stays in view (only the area around the arc is dimmed). Your apps run from the top of the arc down to the left screen edge, your other open apps down to the right edge, and Settings sits at the top between them. With open apps off, your apps fill both sides. Pointing works the same way, by direction from the hub; a small pill at the top of the screen shows the display and the hints.
+
 What opening an item does:
 
 - an app that isn't running is launched,
@@ -55,6 +57,7 @@ Open **Settings…** from the menu bar / tray icon, or open the gear at the bott
 - **Hotkey**: press **Record…** and then the new keys. Modifiers alone (⌥⌘), modifiers plus a key (⌃Space) or a function key on its own (F13) all work; Esc cancels. You can also toggle the modifiers and pick the key by hand, which helps on Linux desktops that take Super combinations before the window sees them. While recording, the old hotkey doesn't open the shell. Combinations that would fire while you type, like a bare letter, are refused.
 - **Opening**: *Hold* or *Press to toggle* (see above).
 - **Hold time**: 0.2–3 s, for hold mode.
+- **Shape**: *Wheel* (full screen, all around) or *Bottom arc* (a half circle at the bottom of the screen).
 - **Show open apps**: the right half of the wheel, on or off.
 - **Launch at login**.
 

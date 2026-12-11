@@ -133,7 +133,7 @@ export function nearestRotation(previous: number, target: number): number {
 // settings at the bottom. Angles are radians clockwise from straight up.
 // ---------------------------------------------------------------------------
 
-export type Side = "right" | "left" | "bottom";
+export type Side = "right" | "left" | "bottom" | "top";
 
 export interface Slot {
   angle: number;
@@ -216,6 +216,8 @@ export interface SplitLayout {
   radius: number;
   itemSize: number;
   deadZone: number;
+  /** How far above the screen's centre the hub sits; negative moves it down (the bottom arc: −height/2, on the bottom edge). */
+  lift: number;
 }
 
 /**
@@ -232,7 +234,7 @@ export function splitLayout(perSide: number, settings: boolean, width: number, h
   const room = Math.min((height / 2 - 100 - 38) / Math.cos(slot / 2), height / 2 - 140, width / 2 - 220);
   const radius = Math.max(deadZone + 70, Math.min(Math.max(220, want), room));
   const itemSize = Math.max(40, Math.min(76, Math.floor(radius * slot - gap)));
-  return { radius, itemSize, deadZone };
+  return { radius, itemSize, deadZone, lift: 0 };
 }
 
 /**
@@ -254,4 +256,64 @@ export function fullSlots(count: number, settings: boolean): { items: Slot[]; se
   };
   const items = Array.from({ length: count }, (_, i) => at(settings && i >= k ? i + 1 : i));
   return { items, settings: settings ? { ...at(k), side: "bottom" } : null };
+}
+
+// ---------------------------------------------------------------------------
+// Bottom arc: a half circle rising from the bottom edge of the screen, its
+// centre (and the hub) on that edge. Configured apps fill the left quarter,
+// open apps the right one, settings sits at the top of the arc between them.
+// Angles stay clockwise from straight up, so the arc spans 9 → 12 → 3 o'clock.
+// ---------------------------------------------------------------------------
+
+/**
+ * Slots for the bottom arc. `left` items run from the top of the arc down to
+ * the left screen edge, `right` items from the top down to the right edge; the
+ * first item of each sits next to settings (if any) at 12 o'clock. As in
+ * {@link splitSlots}, half a slot is kept free at each outer end, and with
+ * settings the gaps around it match the others.
+ */
+export function arcSlots(left: number, right: number, settings: boolean): { left: Slot[]; right: Slot[]; settings: Slot | null } {
+  const pad = settings ? 0.5 : 0;
+  const quarter = Math.PI / 2;
+  const l = quarter / (left + pad || 1);
+  const r = quarter / (right + pad || 1);
+  return {
+    left: Array.from({ length: left }, (_, j) => ({ angle: 2 * Math.PI - l * (j + 0.5 + pad), side: "left" as const, width: l })),
+    right: Array.from({ length: right }, (_, i) => ({ angle: r * (i + 0.5 + pad), side: "right" as const, width: r })),
+    settings: settings ? { angle: 0, side: "top", width: Math.min(right ? r : quarter / 2, left ? l : quarter / 2) } : null,
+  };
+}
+
+/** The hint pill at the top of the screen, and the margin kept below it. */
+const ARC_TOP = 24 + 38 + 30;
+
+/**
+ * Size of the bottom arc for the busier quarter (`perQuarter` items). The hub
+ * sits on the bottom edge (`lift` = −height/2). The arc stays below ~62 % of
+ * the screen's height so the desktop above stays in view, below the hint pill,
+ * and inside the screen's sides; crowded arcs get smaller items instead.
+ */
+export function arcLayout(perQuarter: number, settings: boolean, width: number, height: number): SplitLayout {
+  const gap = 18;
+  const slot = Math.PI / 2 / (Math.max(1, perQuarter) + (settings ? 0.5 : 0));
+  // As large as the screen allows: the arc is the whole shell.
+  const radius = Math.max(260, Math.min(height * 0.62, height - ARC_TOP - 34, width / 2 - 80, 640));
+  const deadZone = Math.round(Math.min(150, radius * 0.28));
+  const itemSize = Math.max(40, Math.min(68, Math.floor(radius * slot - gap)));
+  return { radius, itemSize, deadZone, lift: -height / 2 };
+}
+
+/**
+ * Where a label goes so it points away from the centre: `gap` px past the
+ * item's edge in the direction of `angle`, anchored on the side facing the item.
+ */
+export function radialLabelStyle(angle: number, gap: number): { left: string; top: string; translate: string } {
+  const sx = Math.sin(angle);
+  const sy = -Math.cos(angle);
+  const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
+  return {
+    left: `calc(50% + ${pct(sx / 2)} + ${(sx * gap).toFixed(1)}px)`,
+    top: `calc(50% + ${pct(sy / 2)} + ${(sy * gap).toFixed(1)}px)`,
+    translate: `${pct((sx - 1) / 2)} ${pct((sy - 1) / 2)}`,
+  };
 }

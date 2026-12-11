@@ -29,6 +29,7 @@ import {
   type Permission,
   type PlatformInfo,
   type WheelItem,
+  type WheelShape,
 } from "../lib/api";
 
 export function Settings() {
@@ -336,6 +337,10 @@ export function Settings() {
                 <output>{(config.hold_ms / 1000).toFixed(2)} s</output>
               </span>
             </label>
+            <ShapeSetting
+              value={config.wheel_shape ?? "wheel"}
+              onChange={(wheel_shape) => update((c) => ({ ...c, wheel_shape }))}
+            />
             <div className="setting">
               <span className="label" id="open-apps-label">
                 Show open apps
@@ -679,6 +684,34 @@ function ActivationSetting({ value, onChange }: { value: Activation; onChange: (
         {options.map((o) => (
           <label key={o.id} className={value === o.id ? "on" : ""}>
             <input type="radio" name="activation" value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} className="sr-only" />
+            {o.name}
+          </label>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+/** Items around the whole wheel, or along its bottom half. */
+function ShapeSetting({ value, onChange }: { value: WheelShape; onChange: (s: WheelShape) => void }) {
+  const options: { id: WheelShape; name: string; help: string }[] = [
+    { id: "wheel", name: "Wheel", help: "Items all around the wheel, Settings at the bottom." },
+    {
+      id: "arc",
+      name: "Bottom arc",
+      help: "A half circle rising from the bottom of the screen; the desktop above stays in view. Settings at the top.",
+    },
+  ];
+  return (
+    <div className="setting">
+      <span className="label" id="shape-label">
+        Shape
+        <span className="help">{options.find((o) => o.id === value)?.help}</span>
+      </span>
+      <span className="segmented" role="radiogroup" aria-labelledby="shape-label">
+        {options.map((o) => (
+          <label key={o.id} className={value === o.id ? "on" : ""}>
+            <input type="radio" name="wheel-shape" value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} className="sr-only" />
             {o.name}
           </label>
         ))}

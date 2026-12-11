@@ -21,6 +21,9 @@ export interface WheelItem {
   app?: AppRef;
 }
 
+/** "wheel": full screen, items all around; "arc": a half circle rising from the bottom edge. */
+export type WheelShape = "wheel" | "arc";
+
 export interface Config {
   items: WheelItem[];
   hold_ms: number;
@@ -33,6 +36,8 @@ export interface Config {
   background_opacity?: number | null;
   /** Show other open apps on the wheel's right half; off shows only the configured apps. */
   show_open_apps: boolean;
+  /** Full-screen wheel or bottom arc; missing: wheel. */
+  wheel_shape?: WheelShape;
   /** Config format version; kept as-is by the UI. */
   version?: number;
 }
